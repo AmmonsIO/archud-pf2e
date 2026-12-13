@@ -674,6 +674,14 @@
         "Close": "Back to the flag",
         "Failed": "Couldn't apply the damage."
       },
+      "Queue": {
+        "Title": "Damage Queue",
+        "Creature": "Creature",
+        "Result": "Result",
+        "Damage": "Damage",
+        "Dismiss": "Dismiss",
+        "Empty": "No hits waiting."
+      },
       "Macro": {
         "NoPermission": "You can't make script macros in this world.",
         "NoActor": "None of this macro's actions are on a character you own.",
@@ -737,6 +745,7 @@
       "Downtime": "Downtime",
       "RollTip": "Roll {name}",
       "InitiativeTip": "Initiative when combat starts: {skill}",
+      "InitiativeJoinTip": "Roll initiative with {skill} and join the encounter",
       "ActivityTip": "{name}: {line}. Initiative when combat starts: {skill} {mod}",
       "NoActivityTip": "No exploration activity. Initiative when combat starts: {skill} {mod}",
       "Save": {
@@ -814,6 +823,8 @@
         "autoRollStrikeDamage": "Auto roll for Strike on hit",
         "autoPlaceAbilityArea": "Place ability areas",
         "autoRollAbilityDamage": "Auto roll ability damage",
+        "healthAfterKnowledge": "Hide health until a knowledge check passes",
+        "recallSuggest": "Suggest the Recall Knowledge skill",
         "gmIntelOnClick": "Auto open Intel when clicking an NPC actor",
         "enforceEconomy": "Enforce action limits",
         "countOutsideRolls": "Count rolls made outside the HUD",
@@ -840,6 +851,8 @@
         "autoRollStrikeDamage": "A Strike that hits rolls its damage straight away (critical damage on a critical hit)",
         "autoPlaceAbilityArea": "Using an ability with one area (a cone, line or burst) starts placing it",
         "autoRollAbilityDamage": "Using an ability with one damage roll (Breath of the Dragon) rolls that damage for you",
+        "healthAfterKnowledge": "No health band on a creature until the party has learned something about it",
+        "recallSuggest": "Star the skill that identifies the creature and pick it first. It gives away what kind of creature it is",
         "gmIntelOnClick": "Just for you: select an enemy's token to see and reveal what the party knows, without targeting it",
         "enforceEconomy": "Block HUD actions when it isn't your turn or no actions or reactions are left",
         "countOutsideRolls": "Strikes, actions and spells used from the sheet or a chat card spend actions and advance MAP",

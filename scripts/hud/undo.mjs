@@ -3,8 +3,11 @@
  * action or a movement. Undoing restores that economy; for movement it reverts the token's recorded move; for an action
  * it takes back the damage the action's rolls did (PF2e's undoDamage, through the GM for creatures the player doesn't
  * own) and any of its hits still waiting on a creature. Chat cards stay as posted; a reverted damage card is marked so.
+ * Deleting an action's chat card gives that action back: the newest entry is undone without its damage, an older one
+ * returns its own actions, reaction and MAP step while the entries after it stay.
  */
 import { MODULE_ID } from "./constants.mjs";
+import { isLeadWindow } from "./windows.mjs";
 import { damageRolledFor, undoDamage } from "./damage-relay.mjs";
 import { bundleEnv } from "./pf2e.mjs";
 import { bundleAttacks, bundleSpent, storedBundle, takeCredit } from "./bundles.mjs";
@@ -138,6 +141,73 @@ export async function undoLastHudAction(actor, combat = globalThis.game?.combat)
     console.error(`${MODULE_ID} | Could not undo the last HUD action`, error);
     return { success: false, reason: "The last action could not be undone.", error };
   }
+}
+
+const count = value => Math.max(0, Math.floor(Number(value) || 0));
+
+/** Whether this window gives back an action whose card was deleted: the active GM's leading window, else the action's user's. */
+export function restoresHere(record, combatant, { game = globalThis.game, lead = isLeadWindow } = {}) {
+  const gm = game?.users?.activeGM ?? null;
+  if (gm) return gm.id === game.user?.id && lead();
+  return Boolean(record?.userId && record.userId === game?.user?.id && canUpdateCombatant(combatant)) && lead();
+}
+
+/** The combatant and history entry a chat card belongs to. */
+function entryForMessage(messageId, combats) {
+  for (const combat of combats ?? []) {
+    for (const combatant of combat?.combatants ?? []) {
+      const record = allHistory(combatant).find(entry => entry?.type === "action" && entry.messageId === messageId);
+      if (record) return { combatant, record };
+    }
+  }
+  return null;
+}
+
+/**
+ * Give back the action whose chat card was deleted. The newest entry goes back to the economy from before it; an older
+ * one returns what it spent (actions or reaction, and its MAP step), and the entries after it are moved by the same
+ * amount so undoing them later stays right. Damage the action did is left as it is. Clearing the whole log changes nothing.
+ */
+export async function restoreDeletedAction(message, options = {}, { combats = globalThis.game?.combats ?? [], game = globalThis.game, lead = isLeadWindow } = {}) {
+  if (!message?.id || options?.deleteAll) return null;
+  const found = entryForMessage(message.id, combats);
+  if (!found || !restoresHere(found.record, found.combatant, { game, lead })) return null;
+  const { combatant, record } = found;
+  const history = allHistory(combatant);
+  const index = history.indexOf(record);
+  const current = combatant.flags?.[MODULE_ID]?.economy ?? null;
+  let economy;
+  let remaining;
+  if (index === history.length - 1) {
+    economy = record.economy ? { ...record.economy } : current;
+    remaining = history.slice(0, index);
+  } else {
+    const after = history[index + 1]?.economy ?? null;
+    const actions = count(record.spent?.actions);
+    const reactions = record.spent?.reaction ? 1 : 0;
+    const attacks = after && record.economy ? Math.max(0, count(after.attacks) - count(record.economy.attacks)) : record.attack ? 1 : 0;
+    const shift = state => {
+      if (!state) return state;
+      const most = count(state.maxActions) || Infinity;
+      const mostReactions = count(state.maxReactions) || Infinity;
+      return { ...state, actions: Math.min(most, count(state.actions) + actions), reactions: Math.min(mostReactions, count(state.reactions) + reactions), attacks: Math.max(0, count(state.attacks) - attacks) };
+    };
+    economy = shift(current);
+    remaining = history.filter(entry => entry !== record).map((entry, at) => (at >= index ? { ...entry, economy: shift(entry.economy) } : entry));
+  }
+  const changes = { [`flags.${MODULE_ID}.undoHistory`]: remaining };
+  if (economy) changes[`flags.${MODULE_ID}.economy`] = economy;
+  await combatant.update(changes);
+  const actor = combatant.actor;
+  const itemId = String(record.actionId ?? "").startsWith("item:") ? record.actionId.slice(5) : "";
+  if (itemId && actor?.flags?.[MODULE_ID]?.recharge?.[itemId] && actor.isOwner) await actor.unsetFlag(MODULE_ID, `recharge.${itemId}`);
+  return { actionName: record.actionName, actorId: record.actorId, newest: index === history.length - 1 };
+}
+
+export function registerDeletedActions() {
+  Hooks.on("deleteChatMessage", (message, options) => {
+    restoreDeletedAction(message, options).catch(error => console.error(`${MODULE_ID} | Couldn't give back the action of a deleted chat card`, error));
+  });
 }
 
 /** Rewind newest-first through the selected entry. */

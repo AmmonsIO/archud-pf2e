@@ -47,6 +47,12 @@ export function registerSettings() {
     default: bandWas ? "intel" : "hidden",
     onChange: refreshHud
   });
+  register("healthAfterKnowledge", {
+    name: "Hide health until a knowledge check passes",
+    hint: "With Always approximate or Reveal with intel, players see no health band for a creature until the party has learned something about it.",
+    scope: "world", config: true, restricted: true, type: Boolean, default: false,
+    onChange: refreshHud
+  });
   register("trackMovement", {
     name: "Moving a token spends Strides",
     hint: "Moving your token spends one action per Speed of distance (a Stride). Stride and Step are hidden from the action list while this is on.",
@@ -79,6 +85,12 @@ export function registerSettings() {
     hint: "Select an enemy's token to see and reveal what the party knows about it, without targeting it. Not on that creature's own turn.",
     // Off unless a GM wants it.
     scope: "client", config: true, restricted: false, type: Boolean, default: false,
+    onChange: refreshHud
+  });
+  register("recallSuggest", {
+    name: "Suggest the Recall Knowledge skill",
+    hint: "Recall Knowledge stars the skill that identifies the creature and picks it first, for everyone. Off, the best skill is picked and nothing hints at what the creature is.",
+    scope: "world", config: true, restricted: true, type: Boolean, default: false,
     onChange: refreshHud
   });
   register("countOutsideRolls", {

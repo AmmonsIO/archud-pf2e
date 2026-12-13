@@ -186,10 +186,11 @@ export function getTargetIntelPresentation(token, { viewerActor = null, user = g
   const band = qualitativeHealth(hp);
   // Health indication: Always hidden, Always approximate (the band, even once Hit Points is revealed), Reveal with
   // intel (the band until Hit Points is revealed, then exact), Always visible. The GM, allies and Always shown see it
-  // exact.
+  // exact. With the band held back, it shows only once the party has learned something about the creature.
   const indication = healthIndication();
   const exact = everything || indication === HEALTH_INDICATION.VISIBLE || (indication === HEALTH_INDICATION.INTEL && facts.has("hp"));
-  const showBand = !exact && (indication === HEALTH_INDICATION.APPROXIMATE || indication === HEALTH_INDICATION.INTEL);
+  const studied = facts.size > 0 || setting("healthAfterKnowledge", false) !== true;
+  const showBand = !exact && studied && (indication === HEALTH_INDICATION.APPROXIMATE || indication === HEALTH_INDICATION.INTEL);
   const health = exact
     ? { visible: true, exact: true, value: hp.value, max: hp.max, temp: hp.temp, percent: healthPercent(hp), state: band.label, stateId: band.id }
     : { visible: showBand, exact: false, state: band.label, stateId: band.id, percent: showBand ? band.bar : 0 };

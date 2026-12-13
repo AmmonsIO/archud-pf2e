@@ -15,7 +15,7 @@ import { DEGREES, attackLabel, checkResult, damageDetail, damageSummary, mustRol
 import { getTargetIntelPresentation, isAlly } from "./target-intel.mjs";
 import { dropHeldAction, fireHeldAction, holdHudAction } from "./held.mjs";
 import { applyRoll, ownsTarget, requestApply } from "./damage-relay.mjs";
-import { applyIncoming, dismissIncoming, incomingView } from "./incoming.mjs";
+import { applyIncoming, dismissIncoming, incomingView, queueEntries } from "./incoming.mjs";
 import { applyRecovery, dyingState, heroicRecovery, recoveryOutcome, recoveryRecord } from "./dying.mjs";
 import { heroPoints } from "./pf2e.mjs";
 import { gentleTextWheel } from "./wheel.mjs";
@@ -196,6 +196,9 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
       closeIncoming: ArcHud.#onCloseIncoming,
       applyIncoming: ArcHud.#onApplyIncoming,
       toggleIncomingBlock: ArcHud.#onToggleIncomingBlock,
+      applyQueued: ArcHud.#onApplyQueued,
+      toggleQueuedBlock: ArcHud.#onToggleQueuedBlock,
+      dismissQueued: ArcHud.#onDismissQueued,
       back: ArcHud.#onBack,
       setView: ArcHud.#onSetView,
       toggleRules: ArcHud.#onToggleRules,
@@ -315,6 +318,8 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
   #applying = new Set(); // token ids whose damage is being applied (a player's waits for the GM)
   #incomingHidden = new Set(); // hits applied from this window whose entry hasn't cleared yet
   #incomingShown = ""; // the hit whose flag is on screen, so a new one slides out and a redraw doesn't
+  #queueHidden = new Set(); // hits applied or dismissed from the GM's damage queue whose entry hasn't cleared yet
+  #queueBlock = new Set(); // hits in the damage queue with Shield Block turned on
 
   #play(...kinds) {
     for (const kind of kinds) this.#motion.add(kind);
@@ -348,6 +353,8 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
       hud.initiative.reveal = true;
       this.#revealFor = "";
     }
+    const queue = this.#damageQueue();
+    if (queue) Object.assign(hud, { damageQueue: queue, queueButton: true, counts: { ...hud.counts, damage: queue.length } });
     let composer = null;
     if (this.state.mid === "composer") {
       const action = hud.actions.find(entry => entry.id === this.state.composer.actionId) ?? null;
@@ -362,7 +369,10 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
       composer = buildComposer(this.actor, this.state, { ...hud, targetRows: hud.targetView.rows, ownerEconomy: getCombatEconomy(owner), formulas, spellDamage, areaSaves, focusTokenId: this.state.focusTokenId });
       if (!composer) this.state.mid = "cards";
     }
-    if (this.state.mid === "cards" && !hud.cards) hud = buildHudContext(this.actor, view, { spellData });
+    if (this.state.mid === "cards" && !hud.cards) {
+      hud = buildHudContext(this.actor, view, { spellData });
+      if (queue) Object.assign(hud, { damageQueue: queue, queueButton: true, counts: { ...hud.counts, damage: queue.length } });
+    }
     // The GM's creature panel: a creature's All tab, instead of the card grid.
     const onAll = !composer && this.state.mid === "cards" && this.state.tab === "all";
     let creature = onAll && isCreature(this.actor) ? creatureContext(this.actor, { ...this.state, query: this.state.crQuery }, hud) : null;
@@ -923,8 +933,11 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!sameActor(actor, this.actor)) {
       const filters = getHudPreferences(actor).filters;
       const tab = isCreature(actor) ? (!filters.tab || filters.tab === "favorites" ? "all" : filters.tab) : filters.tab || "favorites";
+      // the GM's damage queue isn't about one creature, so it stays open
+      const queue = this.state.mid === "composer" && this.state.composer?.kind === "damage" ? this.state.composer : null;
       this.state = { ...this.state, mid: "cards", tab, timing: HUD_TIMING_FILTERS.includes(filters.timing) ? filters.timing : "all", favFilter: FAVORITE_FILTERS.includes(filters.favorites) ? filters.favorites : "all", searchOpen: false, query: "", page: 0, chip: "", composer: blankComposer(), initiativeKind: "",
         cat: "all", pick: "", menuOpen: false, crQuery: "", lastStrike: null, crOut: null, incomingOpen: false, incomingId: "", incomingBlock: false };
+      if (queue) Object.assign(this.state, { mid: "composer", composer: queue });
     }
     this.actor = actor;
     this.state.targetTokens = localTargetTokens(game.user);
@@ -1641,6 +1654,80 @@ export class ArcHud extends HandlebarsApplicationMixin(ApplicationV2) {
       this.render({ parts: ["hero"] });
     } finally {
       this.#applying.delete(key);
+    }
+  }
+
+  /* ---------- the GM's damage queue ---------- */
+
+  /** Every hit waiting in the scene, for the GM; null for players. */
+  #damageQueue() {
+    if (!game.user?.isGM) return null;
+    const rows = queueEntries({ block: this.#queueBlock });
+    const waiting = new Set(rows.map(row => row.id));
+    for (const id of this.#queueHidden) if (!waiting.has(id)) this.#queueHidden.delete(id);
+    for (const id of this.#queueBlock) if (!waiting.has(id)) this.#queueBlock.delete(id);
+    return rows.filter(row => !this.#queueHidden.has(row.id));
+  }
+
+  #queuedActor(target) {
+    const ref = target?.dataset?.actor;
+    if (!ref) return null;
+    try { return fromUuidSync(ref) ?? null; } catch { return null; }
+  }
+
+  /**
+   * Damage, Half or Double on a row of the damage queue: PF2e applies the hit to the creature it hit.
+   * @this {ArcHud}
+   */
+  static async #onApplyQueued(event, target) {
+    event?.stopPropagation?.();
+    const id = target.dataset.messageId;
+    const actor = this.#queuedActor(target);
+    const key = `queue:${id}`;
+    if (!id || !actor || this.#applying.has(key)) return;
+    const multiplier = Number(target.dataset.multiplier ?? 1);
+    const shieldBlock = this.#queueBlock.has(id);
+    this.#applying.add(key);
+    this.#queueHidden.add(id);
+    this.render({ parts: ["main", "rail"] });
+    try {
+      if (!await applyIncoming(actor, id, { multiplier, shieldBlock })) throw new Error("not applied");
+    } catch (error) {
+      console.error(`${MODULE_ID} | Couldn't apply the queued damage`, error);
+      this.#queueHidden.delete(id);
+      ui.notifications?.warn?.(game.i18n.localize("ARCHUD.ActionHud.Incoming.Failed"));
+      this.render({ parts: ["main", "rail"] });
+    } finally {
+      this.#applying.delete(key);
+    }
+  }
+
+  /**
+   * Shield Block on a row of the damage queue: that hit's Damage, Half or Double goes through the raised shield.
+   * @this {ArcHud}
+   */
+  static #onToggleQueuedBlock(event, target) {
+    event?.stopPropagation?.();
+    const id = target.dataset.messageId;
+    if (!id) return;
+    if (this.#queueBlock.has(id)) this.#queueBlock.delete(id); else this.#queueBlock.add(id);
+    this.render({ parts: ["main"] });
+  }
+
+  /**
+   * Take a hit off the queue (and off its creature's flag) without applying it.
+   * @this {ArcHud}
+   */
+  static async #onDismissQueued(event, target) {
+    event?.stopPropagation?.();
+    const id = target.dataset.messageId;
+    const actor = this.#queuedActor(target);
+    if (!id || !actor) return;
+    this.#queueHidden.add(id);
+    this.render({ parts: ["main", "rail"] });
+    if (!await dismissIncoming(actor, id)) {
+      this.#queueHidden.delete(id);
+      this.render({ parts: ["main", "rail"] });
     }
   }
 
@@ -2710,7 +2797,9 @@ export function registerActionHud() {
     if (controlled && hud && intelOnClick(token)) hud.pendingIntel = token.id;
     refresh();
   });
-  Hooks.on("updateActor", actor => {
+  Hooks.on("updateActor", (actor, changes) => {
+    const flags = changes?.flags?.[MODULE_ID];
+    if (game.user?.isGM && flags && ("incoming" in flags || "-=incoming" in flags)) refresh(["rail", "main"]);
     const parts = hudRefreshPartsForActor({
       actorId: actor.id, hudActorId: hud?.actor?.id,
       targetActorIds: (hud?.state?.targetTokens ?? []).map(token => token.actor?.id).filter(Boolean),

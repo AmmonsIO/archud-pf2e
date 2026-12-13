@@ -7,7 +7,7 @@ import { resolveSteps } from "./macro.mjs";
 import { chosenCastOption, evaluateActionAvailability, resolvedCost } from "./availability.mjs";
 import { hudKindOf, hudTimingOf } from "./catalog.mjs";
 import { mapIndex } from "./economy.mjs";
-import { findStrike, loadedRounds, reloadActions, spellVariantActions, spellVariants, strikeUsage, weaponAuxiliaries } from "./execution.mjs";
+import { defaultStatistic, findStrike, loadedRounds, reloadActions, spellVariantActions, spellVariants, statisticOptions, strikeUsage, weaponAuxiliaries } from "./execution.mjs";
 import { HOLD_COST, HOLD_TRIGGERS, canReady } from "./held.mjs";
 import { APPLY_KINDS, canApplyTo } from "./damage-relay.mjs";
 import { activeConditions, armorClass, immunitiesWeaknessesResistances, pf2eActions, saveModifier } from "./pf2e.mjs";
@@ -23,7 +23,6 @@ const P = key => `ARCHUD.ActionHud.PF2e.${key}`;
 const signed = value => (number(value) > 0 ? `+${number(value)}` : number(value) < 0 ? `−${-number(value)}` : "+0");
 const ownImage = img => img && !/^icons\/svg\/|systems\/pf2e\/icons\/actions\//.test(String(img)) ? img : "";
 const titleCase = value => String(value ?? "").replace(/(^|[-\s])\w/g, match => match.toUpperCase()).replace(/-/g, " ");
-const RECALL_SKILLS = Object.freeze(["arcana", "crafting", "medicine", "nature", "occultism", "religion", "society"]);
 
 /** "Piercing" rather than PF2e's "Versatile P" for a versatile weapon's damage choice. */
 function damageTypeName(type, fallback) {
@@ -741,17 +740,6 @@ function spellComposer(owner, action, state, env) {
 
 /* ---------- PF2e basic and skill actions ---------- */
 
-function statisticOptions(owner, action, target) {
-  const isRecall = action.actionSlug === "recall-knowledge";
-  const skills = owner?.skills ?? {};
-  const slugs = isRecall ? [...RECALL_SKILLS, ...Object.entries(skills).filter(([, skill]) => skill?.lore).map(([slug]) => slug)] : action.statistics ?? [];
-  const identifying = new Set(target?.type === "npc" ? target.identificationDCs?.skills ?? [] : []);
-  return [...new Set(slugs)].map(slug => {
-    const statistic = slug === "perception" ? owner?.perception : owner?.getStatistic?.(slug) ?? skills[slug] ?? null;
-    const mod = Number(statistic?.mod ?? statistic?.check?.mod);
-    return { slug, label: statistic?.label ?? titleCase(slug), mod: Number.isFinite(mod) ? mod : null, suggested: identifying.has(slug) && Boolean(globalThis.game?.user?.isGM) };
-  }).filter(option => !isRecall || option.mod !== null);
-}
 
 /** Pictures for PF2e's basic and skill actions, which carry only the action-cost glyph as their image. */
 const ACTION_ICONS = Object.freeze({
@@ -777,9 +765,7 @@ const ACTION_ICONS = Object.freeze({
 function systemComposer(owner, action, state, env) {
   const selections = state.selections ?? {};
   const statistics = statisticOptions(owner, action, env.target);
-  const best = options => [...options].sort((a, b) => number(b.mod) - number(a.mod))[0];
-  const chosen = statistics.find(option => option.slug === selections.statistic)
-    ?? best(statistics.filter(option => option.suggested)) ?? best(statistics) ?? null;
+  const chosen = statistics.find(option => option.slug === selections.statistic) ?? defaultStatistic(statistics);
   const variants = action.variants ?? [];
   const groups = [];
   if (statistics.length > 1) {
@@ -835,6 +821,8 @@ function systemComposer(owner, action, state, env) {
     rules: rulesBlocks(description),
     out,
     mapTag: action.attack ? mapTagFor(env.ownerEconomy) : null,
+    // the skill shown as chosen is the one Use rolls, clicked or not
+    defaults: chosen && (statistics.length > 1 || isRecall) ? { statistic: chosen.slug } : null,
     foot: footer
   };
 }
@@ -1329,6 +1317,13 @@ function macroComposer(actor, state, env) {
   };
 }
 
+/** The GM's damage queue: every hit waiting in the scene, oldest first, applied or dismissed from its row. */
+function damageQueueComposer(env) {
+  const rows = env.damageQueue ?? [];
+  return { kind: "damage", title: L("ARCHUD.ActionHud.Queue.Title"), subtitle: "", chips: [], list: [], queueRows: rows,
+    empty: rows.length ? "" : L("ARCHUD.ActionHud.Queue.Empty"), foot: null };
+}
+
 /* ---------- entry point ---------- */
 
 export function buildComposer(actor, state, env) {
@@ -1338,6 +1333,7 @@ export function buildComposer(actor, state, env) {
   if (kind === "history") return historyComposer(composer, env);
   if (kind === "plan") return planComposer(composer, env);
   if (kind === "held") return heldComposer(env);
+  if (kind === "damage") return globalThis.game?.user?.isGM ? damageQueueComposer(env) : null;
   if (kind === "defenses") return defensesComposer(actor, composer, env);
   if (kind === "member") return memberComposer(globalThis.game?.actors?.get?.(composer.memberId), env);
   if (kind === "party") return partyComposer(actor, env);

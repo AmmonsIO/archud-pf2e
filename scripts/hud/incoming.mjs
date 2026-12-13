@@ -6,7 +6,7 @@
  * a hit's damage is applied as it's rolled instead of waiting.
  *
  * One window writes these entries: the active GM's leading window, or, with no GM here, the window of the player who
- * rolled the damage when they own the creature it hit.
+ * rolled the damage when they own the creature it hit. The GM's damage queue lists every hit waiting in the scene.
  */
 import { MODULE_ID, number, setting } from "./constants.mjs";
 import { resultsVisible } from "./chat.mjs";
@@ -106,6 +106,38 @@ export function canBlock(actor) {
   return Boolean(shield?.raised && !shield.broken && !shield.destroyed);
 }
 
+/** What a hit's card says about it: who made it with what, the attack's result and total, and the damage. */
+function hitDetail(message, { messages = globalThis.game?.messages, user = globalThis.game?.user } = {}) {
+  const context = message.flags?.pf2e?.context ?? {};
+  const shown = resultsVisible(message);
+  const attack = shown ? attackFor(message, { messages }) : null;
+  const degree = shown ? degreeId(context.outcome ?? attack?.flags?.pf2e?.context?.outcome ?? null) : null;
+  const attacker = message.token ?? null;
+  const nameShown = user?.isGM || attacker?.playersCanSeeName !== false;
+  const roll = message.rolls?.[0];
+  const types = [...new Set((roll?.instances ?? []).map(instance => instance?.type).filter(Boolean))]
+    .map(type => word(globalThis.CONFIG?.PF2E?.damageTypes?.[type] ?? type, type)).join(", ");
+  return {
+    img: attacker?.texture?.src ?? message.actor?.img ?? "", by: nameShown ? attacker?.name || message.actor?.name || "" : "", item: message.item?.name ?? "",
+    degree: degree ?? "", degLabel: degree ? attackLabel(degree) : "",
+    attack: attack?.rolls?.[0] ? String(number(attack.rolls[0].total)) : "",
+    total: String(number(roll?.total)), types
+  };
+}
+
+/** Damage, Half and Double, and Block as a toggle when the creature can Shield Block. */
+function applyButtons(actor, { block = false, apply = "applyIncoming", toggle = "toggleIncomingBlock" } = {}) {
+  const buttons = APPLY_KINDS.map(entry => ({
+    kind: entry.kind, action: apply, multiplier: entry.multiplier, suggested: entry.multiplier === 1,
+    label: word(entry.label, entry.kind), tooltip: word(entry.tip, entry.kind), icon: entry.icon ?? "", img: entry.img ?? ""
+  }));
+  if (canBlock(actor)) {
+    buttons.push({ kind: "block", action: toggle, on: Boolean(block), label: word("PF2E.DamageButton.ShieldBlockShort", "Block"),
+      tooltip: word("PF2E.DamageButton.ShieldBlockContext", "Shield Block"), icon: "fa-solid fa-shield-blank" });
+  }
+  return buttons;
+}
+
 /**
  * What the hero column shows for the damage waiting on its creature: the flag (the first hit's damage and how many
  * wait) and, while it's open, the card for the first hit. Null when nothing waits or the user doesn't own the creature.
@@ -115,37 +147,50 @@ export function incomingView(actor, { open = false, block = false, hidden = null
   const list = waiting(actor, { messages, hidden });
   if (!list.length) return null;
   const first = list[0];
-  const message = first.message;
-  const roll = message.rolls[0];
-  const total = String(number(roll?.total));
+  const total = String(number(first.message.rolls[0]?.total));
   const count = list.length;
   const view = { id: first.id, count, more: count > 1, total, open: Boolean(open), flagLabel: F(P("FlagLabel"), { total }) };
   if (!open) return view;
-  const context = message.flags?.pf2e?.context ?? {};
-  const shown = resultsVisible(message);
-  const attack = shown ? attackFor(message, { messages }) : null;
-  const degree = shown ? degreeId(context.outcome ?? attack?.flags?.pf2e?.context?.outcome ?? null) : null;
-  const attacker = message.token ?? null;
-  const nameShown = user?.isGM || attacker?.playersCanSeeName !== false;
-  const from = message.item?.name || (nameShown ? attacker?.name || message.actor?.name : "") || L(P("Damage"));
-  const buttons = APPLY_KINDS.map(entry => ({
-    kind: entry.kind, action: "applyIncoming", multiplier: entry.multiplier, suggested: entry.multiplier === 1,
-    label: word(entry.label, entry.kind), tooltip: word(entry.tip, entry.kind), icon: entry.icon ?? "", img: entry.img ?? ""
-  }));
-  if (canBlock(actor)) {
-    buttons.push({ kind: "block", action: "toggleIncomingBlock", on: Boolean(block), label: word("PF2E.DamageButton.ShieldBlockShort", "Block"),
-      tooltip: word("PF2E.DamageButton.ShieldBlockContext", "Shield Block"), icon: "fa-solid fa-shield-blank" });
-  }
+  const detail = hitDetail(first.message, { messages, user });
   return {
     ...view,
     card: {
-      img: attacker?.texture?.src ?? message.actor?.img ?? "", from,
+      img: detail.img, from: detail.item || detail.by || L(P("Damage")),
       of: count > 1 ? F(P("Of"), { index: 1, count }) : "",
-      degree: degree ?? "", degLabel: degree ? attackLabel(degree) : "",
-      attack: attack?.rolls?.[0] ? String(number(attack.rolls[0].total)) : "",
-      total, buttons
+      degree: detail.degree, degLabel: detail.degLabel, attack: detail.attack,
+      total, buttons: applyButtons(actor, { block })
     }
   };
+}
+
+/** The creatures hits can wait on: the viewed scene's tokens and the combat's creatures, each once. */
+function queueActors({ scene = globalThis.canvas?.scene ?? globalThis.game?.scenes?.viewed ?? null, combat = globalThis.game?.combat ?? null } = {}) {
+  const seen = new Map();
+  const add = (actor, tokenDocument) => {
+    const key = actor?.uuid ?? actor?.id;
+    if (key && !seen.has(key)) seen.set(key, { actor, tokenDocument: tokenDocument ?? null });
+  };
+  for (const token of scene?.tokens ?? []) add(token.actor, token);
+  for (const combatant of combat?.combatants ?? []) add(combatant.actor, combatant.token);
+  return [...seen.values()];
+}
+
+/**
+ * The GM's damage queue: every hit waiting on any creature in the scene or the combat, oldest first, each with what its
+ * card says and its buttons. Hits taken from the queue in this window stay out until their entry clears.
+ */
+export function queueEntries({ hidden = null, block = null, messages = globalThis.game?.messages, user = globalThis.game?.user, scene, combat } = {}) {
+  const rows = [];
+  for (const { actor, tokenDocument } of queueActors({ scene, combat })) {
+    for (const entry of waiting(actor, { messages, hidden })) {
+      const { img: fromImg, ...detail } = hitDetail(entry.message, { messages, user });
+      rows.push({
+        id: entry.id, at: entry.at, actor: actor.uuid ?? "", name: tokenDocument?.name || actor.name || "", img: actor.img || tokenDocument?.texture?.src || "",
+        fromImg, ...detail, buttons: applyButtons(actor, { block: Boolean(block?.has?.(entry.id)), apply: "applyQueued", toggle: "toggleQueuedBlock" })
+      });
+    }
+  }
+  return rows.sort((a, b) => a.at - b.at);
 }
 
 /** Keep a damage message on the creature it hit, or apply it now with Apply damage automatically on. */

@@ -156,6 +156,9 @@ export function sectionRows({ gm = Boolean(globalThis.game?.user?.isGM), combo =
         ...(mode === REVEAL_MODES.SHOWN ? [] : [row("healthIndication", "select", {
           options: Object.entries(HEALTH_INDICATION_LABELS).map(([value, label]) => ({ value, label: L(label), on: value === health }))
         })]),
+        // only the two choices that show a band have one to hold back
+        ...(mode !== REVEAL_MODES.SHOWN && ["approximate", "intel"].includes(health) ? [toggle("healthAfterKnowledge")] : []),
+        toggle("recallSuggest"),
         toggle("gmIntelOnClick")
       ]
     });

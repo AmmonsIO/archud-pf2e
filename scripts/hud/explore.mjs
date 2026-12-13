@@ -126,7 +126,9 @@ function checkRows(actor) {
     { id: "perception", label: L(E("Perception")), value: actor?.perception ? signed(actor.perception.mod) : "—", sub: rankLabel(rankOf(actor?.perception)), icon: "fa-eye", roll: Boolean(actor?.perception?.roll) }
   ];
   const ini = initiativeOf(actor);
-  rows.push({ id: "initiative", label: L(E("Initiative")), value: ini.mod || "—", sub: ini.label, icon: "fa-dice-d20", roll: false, tip: F(E("InitiativeTip"), { skill: ini.label }) });
+  // with an encounter on the scene, PF2e's initiative roll adds the creature's token to it and sets its initiative
+  const canJoin = Boolean(globalThis.game?.combat) && typeof actor?.initiative?.roll === "function";
+  rows.push({ id: "initiative", label: L(E("Initiative")), value: ini.mod || "—", sub: ini.label, icon: "fa-dice-d20", roll: canJoin, tip: F(E(canJoin ? "InitiativeJoinTip" : "InitiativeTip"), { skill: ini.label }) });
   const classDC = actor?.classDC ?? Object.values(actor?.classDCs ?? {})[0] ?? null;
   if (classDC) rows.push({ id: "class-dc", label: L(E("ClassDC")), value: String(classDC.dc?.value ?? classDC.value ?? "—"), sub: actor?.class?.name ?? "", icon: "fa-crosshairs", roll: Boolean(classDC.check?.roll ?? classDC.roll) });
   for (const key of ["fortitude", "reflex", "will"]) {
@@ -327,6 +329,7 @@ export class ArcExplore extends HandlebarsApplicationMixin(ApplicationV2) {
     this.state.menu = "";
     this.render({ parts: ["bar"] });
     if (id === "perception") return this.actor?.perception?.roll?.(rollOptions(secret));
+    if (id === "initiative") return this.actor?.initiative?.roll?.(rollOptions(secret));
     if (id === "class-dc") {
       const statistic = this.actor?.classDC ?? Object.values(this.actor?.classDCs ?? {})[0];
       const roll = statistic?.check?.roll ?? statistic?.roll;

@@ -1,6 +1,19 @@
 # Changelog
 
-Versions are X.Y.Z: Y goes up for new features, Z for bug fixes. Changes not released yet go under the next version's heading. The release workflow uses the tagged version's section as the GitHub release notes.
+Versions are X.Y.Z: Y goes up for new features, Z for bug fixes. Changes not released yet go under the next version's heading.
+
+## 1.1.0
+
+### Added
+- Initiative in the exploration bar's Checks rolls initiative when there's an encounter on the scene, and adds the character to it first. With no encounter it still shows what initiative will use.
+- Deleting an action's chat card gives the action back in the HUD: its actions or reaction, and its MAP step for an attack. Damage it did stays applied, and clearing the whole chat log gives nothing back.
+- GM settings › Game settings › Target intel: **Suggest the Recall Knowledge skill**, off by default. Recall Knowledge no longer stars the skill that identifies the creature, or picks it first, unless it's on: that gave away what kind of creature it is. On, everyone sees the star.
+- GM settings › Game settings › Target intel: **Hide health until a knowledge check passes**, with Always approximate or Reveal with intel. Players see no health band on a creature until the party has learned something about it.
+- **Damage Queue** for the GM: a button beside Plan and History, with the count of hits waiting, opens every hit waiting on any creature in the scene, oldest first: who was hit, by whom with what, the result, the damage, and Damage, Half and Double (Block when the creature can block). Applying or dismissing a hit there takes it off that creature's flag too.
+
+### Fixed
+- Recall Knowledge used without clicking a skill failed ("no skill was specified"). It now rolls the skill shown as chosen, and a macro step saved without a skill rolls the best one.
+- The Half button's icon on the incoming damage card showed only its faded half.
 
 ## 1.0.2
 

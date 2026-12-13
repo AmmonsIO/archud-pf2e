@@ -13,6 +13,7 @@ import { registerSheetSync } from "./hud/sheet-sync.mjs";
 import { registerWindows } from "./hud/windows.mjs";
 import { registerDamageRelay } from "./hud/damage-relay.mjs";
 import { registerIncoming } from "./hud/incoming.mjs";
+import { registerDeletedActions } from "./hud/undo.mjs";
 import { registerSettings } from "./settings.mjs";
 
 /**
@@ -50,6 +51,8 @@ Hooks.once("init", async () => {
   registerExploreBar();
   registerIntelHooks();
   registerSheetSync();
+  // Deleting an action's chat card gives the action back.
+  registerDeletedActions();
   // Dying at 0 HP, by PF2e's rules.
   registerDyingAutomation();
   // A hit's damage waits on the creature it hit until it's applied.

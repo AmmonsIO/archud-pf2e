@@ -163,6 +163,31 @@ async function runItemAction(actor, action, { event }) {
   return output == null ? cancelled : { success: true, output };
 }
 
+const RECALL_SKILLS = Object.freeze(["arcana", "crafting", "medicine", "nature", "occultism", "religion", "society"]);
+const titleCase = value => String(value ?? "").replace(/(^|[-\s])\w/g, match => match.toUpperCase()).replace(/-/g, " ");
+
+/**
+ * The skills an action can roll, with the creature's modifiers; Recall Knowledge's are the knowledge skills and Lores. The
+ * skill that identifies the targeted creature is marked only when the GM turns that on, since it gives away the creature's type.
+ */
+export function statisticOptions(owner, action, target) {
+  const isRecall = action?.actionSlug === "recall-knowledge";
+  const skills = owner?.skills ?? {};
+  const slugs = isRecall ? [...RECALL_SKILLS, ...Object.entries(skills).filter(([, skill]) => skill?.lore).map(([slug]) => slug)] : action?.statistics ?? [];
+  const identifying = new Set(target?.type === "npc" ? target.identificationDCs?.skills ?? [] : []);
+  return [...new Set(slugs)].map(slug => {
+    const statistic = slug === "perception" ? owner?.perception : owner?.getStatistic?.(slug) ?? skills[slug] ?? null;
+    const mod = Number(statistic?.mod ?? statistic?.check?.mod);
+    return { slug, label: statistic?.label ?? titleCase(slug), mod: Number.isFinite(mod) ? mod : null, suggested: identifying.has(slug) && setting("recallSuggest", false) === true };
+  }).filter(option => !isRecall || option.mod !== null);
+}
+
+/** The skill used when none is picked: the best suggested one, else the best. */
+export function defaultStatistic(options) {
+  const best = list => [...list].sort((a, b) => (Number(b.mod) || 0) - (Number(a.mod) || 0))[0];
+  return best(options.filter(option => option.suggested)) ?? best(options) ?? null;
+}
+
 async function runSystemAction(actor, action, { selections, event, targetToken, economy }) {
   const pf2e = pf2eAction(action.actionSlug);
   if (!pf2e?.use) return { ...cancelled, reason: "PF2e doesn't provide that action." };
@@ -171,6 +196,8 @@ async function runSystemAction(actor, action, { selections, event, targetToken, 
   if (modifiers.length) options.modifiers = modifiers;
   if (targetToken) options.target = targetToken;
   if (selections.statistic) options.statistic = selections.statistic;
+  // PF2e's Recall Knowledge needs a skill: a step saved without one rolls the default
+  else if (action.actionSlug === "recall-knowledge") options.statistic = defaultStatistic(statisticOptions(actor, action, targetToken?.actor))?.slug;
   if (selections.variant) options.variant = selections.variant;
   if (action.attack) options.multipleAttackPenalty = mapIndex(economy);
   const output = await pf2e.use(options);

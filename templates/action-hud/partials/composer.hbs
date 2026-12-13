@@ -156,6 +156,24 @@
         </table>
         {{/if}}
 
+        {{#if composer.queueRows.length}}
+        {{!-- The GM's damage queue: every hit waiting in the scene, oldest first. --}}
+        <table class="pt-htbl pt-qtbl">
+          <thead><tr><th>{{localize "ARCHUD.ActionHud.Queue.Creature"}}</th><th>{{localize "ARCHUD.ActionHud.Queue.Result"}}</th><th>{{localize "ARCHUD.ActionHud.Queue.Damage"}}</th><th></th><th></th></tr></thead>
+          <tbody>
+            {{#each composer.queueRows}}
+            <tr {{#if @first}}class="next"{{/if}}>
+              <td><span class="pt-htn pt-qwho">{{#if img}}<img src="{{img}}" alt="">{{else}}<i class="fa-solid fa-user"></i>{{/if}}<span><strong>{{name}}</strong>{{#if by}}<small>{{#if fromImg}}<img src="{{fromImg}}" alt="">{{/if}}{{by}}{{#if item}} · {{item}}{{/if}}</small>{{else if item}}<small>{{item}}</small>{{/if}}</span></span></td>
+              <td>{{#if degree}}<span class="pt-hres {{degree}}">{{degLabel}}</span>{{#if attack}}<span class="pt-qatk"><i class="fa-solid fa-dice-d20"></i>{{attack}}</span>{{/if}}{{else}}—{{/if}}</td>
+              <td class="pt-qdm"><b>{{total}}</b>{{#if types}}<small>{{types}}</small>{{/if}}</td>
+              <td class="u"><span class="pt-qbtns">{{#each buttons}}<button type="button" class="pt-qb {{kind}} {{#if suggested}}sug{{/if}} {{#if on}}on{{/if}}" data-action="{{action}}" data-message-id="{{../id}}" data-actor="{{../actor}}" data-multiplier="{{multiplier}}" {{#if (eq kind "block")}}aria-pressed="{{#if on}}true{{else}}false{{/if}}"{{/if}} aria-label="{{tooltip}}" data-tooltip="{{tooltip}}" data-tooltip-direction="UP">{{#if img}}<img src="{{img}}" alt="">{{else}}<i class="{{icon}}"></i>{{/if}}<span>{{label}}</span></button>{{/each}}</span></td>
+              <td class="u"><button type="button" class="pt-qx" data-action="dismissQueued" data-message-id="{{id}}" data-actor="{{actor}}" aria-label="{{localize 'ARCHUD.ActionHud.Queue.Dismiss'}}" data-tooltip="{{localize 'ARCHUD.ActionHud.Queue.Dismiss'}}" data-tooltip-direction="UP"><i class="fa-solid fa-xmark"></i></button></td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+        {{/if}}
+
         {{#if composer.macroEdit}}{{#with composer.macroEdit}}
         {{!-- A macro's edit mode: the table first; a step clicked or New opens the list beside its own rows. Rows drag whole. --}}
         {{#if split}}
